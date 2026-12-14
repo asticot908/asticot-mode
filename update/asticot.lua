@@ -1,11 +1,13 @@
 -- Asticot Mode : menu en jeu pour LOCKDOWN Protocol (code Lua injecte par AsticotLauncher)
 --
 -- Une fenetre a barre laterale, des pages a sous-onglets :
---   TOI          Camera : champ de vision (partout), 3e personne et camera libre (au lobby ou quand on est mort)
---                Style : couleur, taille, opacite et position de la fenetre
---   SESSION      Session : etat de la partie, hote, carte, ton Steam ID, versions
---                Joueurs : tableau (Steam ID, nom, ping, hote) et joueurs marques (note perso, sur ce PC) ;
---                          noms au-dessus des tetes au lobby ou quand on est mort, jamais les roles
+--   TOI          Camera : champ de vision (partout) ; 3e personne, camera libre et spectateur (suivre un autre
+--                         joueur) au lobby ou quand on est mort
+--                Style : couleur (dont une couleur perso), taille, opacite, position ; profils de reglages
+--   SESSION      Session : etat de la partie, hote, carte, ton Steam ID, chrono et parties jouees, versions
+--                Joueurs : tableau (Steam ID, nom, ping, hote), joueurs marques (alerte quand ils arrivent) et
+--                          notes sur les joueurs (sur ce PC) ; noms au-dessus des tetes au lobby ou quand on est
+--                          mort, jamais les roles
 --                Journal : les derniers messages du menu
 --   ASTICOT MODE Touches, mises a jour, retirer du jeu, desinstaller
 --
@@ -15,7 +17,7 @@
 -- Tout reste sur ce PC : rien n'est envoye aux autres joueurs (pas de triche en partie).
 -- Reglages  : %LOCALAPPDATA%\AsticotMode\config.txt (modifiables dans le menu en jeu).
 
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 local TAG = "[AsticotMode] "
 
 -- Donnes par le chargeur : HOST = dossiers + ejecter(), MODE = "menu" ou "nettoyage"
@@ -248,7 +250,7 @@ local KEY_CHOICES = { "TAB", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9
 local KEY_OK = {}
 for _, k in ipairs(KEY_CHOICES) do if Key[k] ~= nil then KEY_OK[k] = true end end
 local NAV = { UP_ARROW = true, DOWN_ARROW = true, LEFT_ARROW = true, RIGHT_ARROW = true, RETURN = true, BACKSPACE = true }
-local KEY_FIELDS = { "touche_menu", "touche_3p", "touche_libre", "touche_esp" }
+local KEY_FIELDS = { "touche_menu", "touche_3p", "touche_libre", "touche_esp", "touche_spec" }
 
 local PRETTY = { TAB = "Tab", INS = "Inser", DEL = "Suppr", HOME = "Début", END = "Fin", PAGE_UP = "Page préc.", PAGE_DOWN = "Page suiv." }
 for i, n in ipairs({ "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE" }) do
@@ -267,6 +269,7 @@ local DEFAULTS = {
     { "touche_3p", "F3", "touche rapide : 3e personne (vide = aucune)" },
     { "touche_libre", "F4", "touche rapide : camera libre (vide = aucune)" },
     { "touche_esp", "F7", "touche rapide : noms des joueurs (vide = aucune)" },
+    { "touche_spec", "", "touche rapide : spectateur (vide = aucune)" },
     { "fov_actif", "0", "1 = utiliser le champ de vision ci-dessous, 0 = celui du jeu (103)" },
     { "fov", "103", "champ de vision, de 60 a 150" },
     { "tp_vue", "dos", "3e personne : dos ou face" },
@@ -277,17 +280,23 @@ local DEFAULTS = {
     { "libre_vitesse", "700", "camera libre : vitesse (cm/s), Maj = x3" },
     { "libre_sensibilite", "0.12", "camera libre : sensibilite de la souris" },
     { "esp_distance", "150", "noms des joueurs : distance maximale (m)" },
+    { "spec_distance", "300", "spectateur : distance derriere le joueur suivi (cm)" },
+    { "spec_hauteur", "40", "spectateur : hauteur (cm)" },
     { "menu_pos", "centre", "position du menu : gauche, centre ou droite" },
     { "menu_x", "40", "ecart au bord de l'ecran (gauche ou droite) et en haut" },
     { "menu_y", "120", "" },
-    { "theme", "rose", "couleur du menu : rose, rouge, menthe, or, lavande ou ciel" },
+    { "theme", "rose", "couleur du menu : rose, rouge, menthe, or, lavande, ciel ou perso" },
+    { "theme_r", "242", "couleur perso (theme = perso) : rouge, vert et bleu, de 0 a 255" },
+    { "theme_g", "132", "" },
+    { "theme_b", "165", "" },
     { "menu_taille", "100", "taille du menu, de 70 a 140 (%)" },
     { "menu_opacite", "97", "opacite du fond du menu, de 60 a 100 (%)" },
 }
 local NUMERIC = { fov = true, fov_actif = true, tp_distance = true, tp_hauteur = true, tp_epaule = true,
     libre_vitesse = true, libre_sensibilite = true, esp_distance = true, menu_x = true, menu_y = true,
-    menu_taille = true, menu_opacite = true }
-local THEME_IDS = { rose = true, rouge = true, menthe = true, ["or"] = true, lavande = true, ciel = true }
+    menu_taille = true, menu_opacite = true, spec_distance = true, spec_hauteur = true,
+    theme_r = true, theme_g = true, theme_b = true }
+local THEME_IDS = { rose = true, rouge = true, menthe = true, ["or"] = true, lavande = true, ciel = true, perso = true }
 
 local cfg = {}
 local cfgText = nil
@@ -308,6 +317,11 @@ local function sanitize()
     cfg.libre_vitesse = clamp(round(cfg.libre_vitesse), 100, 5000)
     cfg.libre_sensibilite = clamp(cfg.libre_sensibilite, 0.01, 2)
     cfg.esp_distance = clamp(round(cfg.esp_distance), 10, 1000)
+    cfg.spec_distance = clamp(round(cfg.spec_distance), 100, 1000)
+    cfg.spec_hauteur = clamp(round(cfg.spec_hauteur), -100, 300)
+    cfg.theme_r = clamp(round(cfg.theme_r), 0, 255)
+    cfg.theme_g = clamp(round(cfg.theme_g), 0, 255)
+    cfg.theme_b = clamp(round(cfg.theme_b), 0, 255)
     if cfg.menu_pos ~= "centre" and cfg.menu_pos ~= "droite" then cfg.menu_pos = "gauche" end
     cfg.menu_x = clamp(round(cfg.menu_x), 0, 3000)
     cfg.menu_y = clamp(round(cfg.menu_y), 0, 2000)
@@ -322,7 +336,7 @@ local function sanitize()
     end
     if cfg.touche_menu == "" then cfg.touche_menu = "TAB" end
     -- une touche rapide identique a celle du menu ne servirait a rien
-    for _, k in ipairs({ "touche_3p", "touche_libre", "touche_esp" }) do
+    for _, k in ipairs({ "touche_3p", "touche_libre", "touche_esp", "touche_spec" }) do
         if cfg[k] == cfg.touche_menu then cfg[k] = "" end
     end
 end
@@ -375,6 +389,9 @@ local S = {
 local V = {}   -- vue : camera, avatar, entree, pieces masquees
 local U = {}   -- interface
 local E = { targets = {}, scale = 1 }   -- noms des joueurs
+-- fonctions de la 1.4 : spectateur, notes et alertes, chrono et parties, profils, couleur perso
+-- (une table : le Lua d'UE4SS limite le nombre de variables locales d'un fichier)
+local F = { prof = {}, lastSeen = {}, rounds = 0, t0 = os.time() }
 
 local clock = 0
 local onKey, refreshMenu, notify   -- definies plus bas
@@ -710,7 +727,7 @@ local function setHands(hidden)
 end
 
 local function updateAvatarNeed()
-    local need = (S.tp or S.libre) and S.alive
+    local need = (S.tp or S.libre or S.spec) and S.alive
     if need then buildAvatar() else destroyAvatar() end
 end
 
@@ -735,6 +752,7 @@ end
 
 local function startTP()
     if not S.allowed then notify(BLOQUE, 3) return end
+    if S.spec then F.specStop() end
     S.tp = true
     updateAvatarNeed()
     setHands(true)
@@ -765,7 +783,7 @@ end
 local function b2n(b) return b and 1 or 0 end
 
 local function freeFrame(dt)
-    local F = V.free
+    local Fr = V.free
     -- l'entree du pion est coupee des qu'aucune touche de deplacement n'est tenue
     if V.inputPending then
         local idle = true
@@ -787,12 +805,12 @@ local function freeFrame(dt)
         if sim.mouse then dx, dy = dx + sim.mouse[1], dy + sim.mouse[2]; sim.mouse = nil end
         if sim.untilT and clock < sim.untilT then f, r, u = sim.f, sim.r, sim.u end
     end
-    F.yaw = F.yaw + dx * cfg.libre_sensibilite
-    F.pitch = clamp(F.pitch + dy * cfg.libre_sensibilite, -89, 89)
+    Fr.yaw = Fr.yaw + dx * cfg.libre_sensibilite
+    Fr.pitch = clamp(Fr.pitch + dy * cfg.libre_sensibilite, -89, 89)
     local speed = cfg.libre_vitesse * (fast and 3 or 1) * dt
-    local fwd = fwdOf(F.pitch, F.yaw)
-    F.pos = vadd(vadd(vadd(F.pos, fwd, f * speed), rightOf(F.yaw), r * speed), UP, u * speed)
-    V.cam:K2_SetActorLocationAndRotation(F.pos, { Pitch = F.pitch, Yaw = F.yaw, Roll = 0 }, false, {}, false)
+    local fwd = fwdOf(Fr.pitch, Fr.yaw)
+    Fr.pos = vadd(vadd(vadd(Fr.pos, fwd, f * speed), rightOf(Fr.yaw), r * speed), UP, u * speed)
+    V.cam:K2_SetActorLocationAndRotation(Fr.pos, { Pitch = Fr.pitch, Yaw = Fr.yaw, Roll = 0 }, false, {}, false)
 end
 
 local function showHint(on)
@@ -801,6 +819,7 @@ end
 
 local function startFree()
     if not S.allowed then notify(BLOQUE, 3) return end
+    if S.spec then F.specStop() end
     local loc, rot
     pcall(function()
         local cm = S.pc.PlayerCameraManager
@@ -830,6 +849,151 @@ local function stopFree()
         stopView()
     end
     log("camera libre : off")
+end
+
+---------------------------------------------------------------------------------------------------
+-- Spectateur : suivre un autre joueur en 3e personne (au lobby ou quand on est mort, comme la
+-- camera libre). Vue sur cet ecran seulement, jamais de role : juste le nom du joueur suivi.
+---------------------------------------------------------------------------------------------------
+-- joueurs a suivre : les autres, vivants en partie (tous au lobby), tries par nom
+function F.specList()
+    local out = {}
+    for _, m in ipairs(FindAllOf("Mec_C") or {}) do
+        if valid(m) and m:GetAddress() ~= S.addr then
+            local alive = true
+            pcall(function() alive = m.Alive ~= false end)
+            if alive or not S.inGame then
+                local nm
+                pcall(function()
+                    local ps = m.PlayerState
+                    if valid(ps) then nm = ps:GetPlayerName():ToString() end
+                end)
+                if not nm then nm = same(m, S.dummy) and "Mannequin" or "?" end
+                out[#out + 1] = { m = m, addr = m:GetAddress(), name = cut(nm, 24) }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local x, y = a.name:lower(), b.name:lower()
+        if x == y then return a.addr < b.addr end
+        return x < y
+    end)
+    return out
+end
+
+-- le joueur d'adresse addr (decale de d), ou le premier de la liste s'il n'y est plus
+function F.specPick(list, addr, d)
+    if #list == 0 then return nil end
+    for i, t in ipairs(list) do
+        if t.addr == addr then return list[((i - 1 + (d or 0)) % #list) + 1] end
+    end
+    return list[1]
+end
+
+function F.specSet(t)
+    local sp = V.spec
+    if not (sp and t) then return end
+    if sp.addr ~= t.addr then sp.yaw, sp.pitch = nil, nil end
+    sp.addr, sp.m, sp.name = t.addr, t.m, t.name
+    F.lastSpec = t.addr
+end
+
+function F.specStart()
+    if not S.allowed then notify(BLOQUE, 3) return end
+    local t = F.specPick(F.specList(), F.lastSpec)
+    if not t then notify("Personne à suivre pour l'instant", 3) return end
+    if S.libre then stopFree() end
+    if S.tp then stopTP() end
+    V.spec = {}
+    F.specSet(t)
+    S.spec = true
+    updateAvatarNeed()
+    setHands(true)
+    if not startView() then
+        S.spec, V.spec = false, nil
+        updateAvatarNeed()
+        setHands(false)
+        return
+    end
+    showHint(true)
+    log("spectateur : on (" .. t.name .. ")")
+end
+
+function F.specStop()
+    if not S.spec then return end
+    S.spec, V.spec = false, nil
+    showHint(false)
+    destroyAvatar()
+    setHands(false)
+    stopView()
+    log("spectateur : off")
+end
+
+function F.toggleSpec() if S.spec then F.specStop() else F.specStart() end end
+
+-- fleches gauche / droite (menu ferme) : joueur precedent / suivant
+function F.specNext(d)
+    if not (S.spec and V.spec) then return end
+    local t = F.specPick(F.specList(), V.spec.addr, d)
+    if not t then F.specStop() notify("Plus personne à suivre", 3) return end
+    F.specSet(t)
+end
+
+-- 4 fois par seconde : le joueur suivi est mort ou parti -> le suivant
+function F.specCheck()
+    local sp = V.spec
+    if not sp then return end
+    if valid(sp.m) then
+        local alive = true
+        pcall(function() alive = sp.m.Alive ~= false end)
+        if alive or not S.inGame then return end
+    end
+    local t = F.specPick(F.specList(), sp.addr, 1)
+    if not t then F.specStop() notify("Plus personne à suivre", 3) return end
+    F.specSet(t)
+end
+
+-- image par image : derriere le joueur suivi, dans la direction ou il regarde (lisse), sans traverser les murs
+function F.specFrame(dt)
+    local sp = V.spec
+    local m = sp and sp.m
+    if not valid(m) then return end
+    -- point suivi : camera du joueur, sinon sa tete, sinon le haut de son corps. La camera d'un pion sans
+    -- joueur (mannequin) n'est pas placee par le jeu et reste en (0, 0, 0) : on ne garde un point que s'il
+    -- est pres du pion.
+    local ok, a = pcall(function() local x = m:K2_GetActorLocation() return { X = x.X, Y = x.Y, Z = x.Z } end)
+    if not (ok and a) then return end
+    local function near(p) return p and math.abs(p.X - a.X) + math.abs(p.Y - a.Y) + math.abs(p.Z - a.Z) < 400 end
+    local base
+    pcall(function() local c = m.Camera:K2_GetComponentLocation() base = { X = c.X, Y = c.Y, Z = c.Z } end)
+    if not near(base) then
+        base = nil
+        pcall(function() local h = m["SkM Head"]:K2_GetComponentLocation() base = { X = h.X, Y = h.Y, Z = h.Z } end)
+    end
+    if not near(base) then base = { X = a.X, Y = a.Y, Z = a.Z + 60 } end
+    local yaw, pitch
+    pcall(function() local r = m:GetBaseAimRotation() yaw, pitch = r.Yaw, r.Pitch end)
+    if yaw == nil then pcall(function() local r = m:K2_GetActorRotation() yaw, pitch = r.Yaw, 0 end) end
+    yaw, pitch = tonumber(yaw) or (sp.yaw or 0), tonumber(pitch) or 0
+    if pitch > 180 then pitch = pitch - 360 end
+    pitch = clamp(pitch, -50, 50) * 0.5
+    local k = 1 - math.exp(-dt * 9)
+    if sp.yaw then
+        sp.yaw = sp.yaw + ((yaw - sp.yaw + 180) % 360 - 180) * k
+        sp.pitch = sp.pitch + (pitch - sp.pitch) * k
+    else
+        sp.yaw, sp.pitch = yaw, pitch
+    end
+    local fwd = fwdOf(sp.pitch, sp.yaw)
+    local wanted = vadd(vadd(base, fwd, -cfg.spec_distance), UP, cfg.spec_hauteur)
+    local hit = {}
+    local blocked = obj("KSL"):LineTraceSingle(S.pawn, base, wanted, 1, false, { V.cam, m }, 0, hit, true, NOCOL, NOCOL, 0)
+    if blocked == true and hit.Location then wanted = vadd(hit.Location, fwd, 12) end
+    -- regard vers un point devant le joueur suivi
+    local look = vadd(base, fwd, 120)
+    local dx, dy, dz = look.X - wanted.X, look.Y - wanted.Y, look.Z - wanted.Z
+    local rot = { Pitch = math.deg(math.atan(dz, math.sqrt(dx * dx + dy * dy))), Yaw = math.deg(math.atan(dy, dx)), Roll = 0 }
+    V.cam:K2_SetActorLocationAndRotation(wanted, rot, false, {}, false)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -949,12 +1113,14 @@ local THEMES = {
     { id = "or", name = "Or", c = col(238, 190, 80) },
     { id = "lavande", name = "Lavande", c = col(166, 138, 246) },
     { id = "ciel", name = "Ciel", c = col(92, 172, 246) },
+    { id = "perso", name = "Perso" },   -- theme_r, theme_g, theme_b
 }
 -- pastilles : texte, fond translucide et contour de la meme couleur
 local CHIP = {}
 local function applyTheme()
     local a = THEMES[1].c
-    for _, t in ipairs(THEMES) do if t.id == cfg.theme then a = t.c end end
+    for _, t in ipairs(THEMES) do if t.id == cfg.theme and t.c then a = t.c end end
+    if cfg.theme == "perso" then a = col(cfg.theme_r, cfg.theme_g, cfg.theme_b) end
     C.accent = a
     C.navSel, C.selFill, C.selEdge = alpha(a, 0.15), alpha(a, 0.08), alpha(a, 0.5)
     for _, k in ipairs({ "red", "gold", "green", "moss", "orange", "muted", "accent" }) do
@@ -965,12 +1131,12 @@ applyTheme()
 
 local MOUSE = HOST.souris == true   -- le chargeur 1.2+ transmet le clic gauche quand le menu est ouvert
 -- lignes de la carte, lignes du tableau, lignes du journal, sous-onglets, largeur des curseurs
-local ROWS, TROWS, JLINES, MAX_SEGS, SLIDER_W = 11, 13, 22, 3, 128
+local ROWS, TROWS, JLINES, MAX_SEGS, SLIDER_W = 11, 13, 22, 4, 128
 local PAGES = {
-    { id = "camera", group = "TOI", name = "Caméra", icon = "ic-camera.png", segs = { "Champ de vision", "3e personne", "Caméra libre" } },
-    { id = "style", group = "TOI", name = "Style", icon = "ic-style.png" },
-    { id = "session", group = "SESSION", name = "Session", icon = "ic-session.png", segs = { "Partie", "Asticot Mode" } },
-    { id = "joueurs", group = "SESSION", name = "Joueurs", icon = "ic-joueurs.png", segs = { "Dans la partie", "Marqués", "Noms" } },
+    { id = "camera", group = "TOI", name = "Caméra", icon = "ic-camera.png", segs = { "Vision", "3e personne", "Caméra libre", "Spectateur" } },
+    { id = "style", group = "TOI", name = "Style", icon = "ic-style.png", segs = { "Fenêtre", "Couleur perso", "Profils" } },
+    { id = "session", group = "SESSION", name = "Session", icon = "ic-session.png", segs = { "Partie", "Statistiques", "Asticot Mode" } },
+    { id = "joueurs", group = "SESSION", name = "Joueurs", icon = "ic-joueurs.png", segs = { "Dans la partie", "Marqués", "Notes", "Noms" } },
     { id = "journal", group = "SESSION", name = "Journal", icon = "ic-journal.png" },
     { id = "touches", group = "ASTICOT MODE", name = "Touches", icon = "ic-touches.png" },
     { id = "maj", group = "ASTICOT MODE", name = "Mises à jour", icon = "ic-maj.png" },
@@ -1277,7 +1443,7 @@ local function buildSidebar(tree, hb)
     hb:AddChildToHorizontalBox(sized(tree, side, SIDE_W, nil)):SetVerticalAlignment(0)
     local vb = mk("VerticalBox", tree)
     side:SetContent(vb)
-    -- le ver + Asticot Mode + version
+    -- le ver + Asticot Mode, et la version dessous (sur une ligne, elle debordait sur la page)
     local head = mk("HorizontalBox", tree)
     local worm = texture("ver.png")
     if worm then
@@ -1285,18 +1451,19 @@ local function buildSidebar(tree, hb)
         s:SetVerticalAlignment(2)
         s:SetPadding(pad(0, 0, 8, 0))
     end
+    local names = mk("VerticalBox", tree)
+    local line1 = mk("HorizontalBox", tree)
     local n1 = mkText(tree, 19, C.text, true)
     n1:SetText(FText("Asticot"))
-    head:AddChildToHorizontalBox(n1):SetVerticalAlignment(2)
+    line1:AddChildToHorizontalBox(n1):SetVerticalAlignment(2)
     U.brand = mkText(tree, 19, C.accent, true)
     U.brand:SetText(FText("Mode"))
-    local bs = head:AddChildToHorizontalBox(U.brand)
-    bs:SetVerticalAlignment(2)
-    bs:SetPadding(pad(5, 0, 0, 0))
-    head:AddChildToHorizontalBox(mk("SizeBox", tree)):SetSize(FILL)
-    local ver = mkText(tree, 11, C.dim, false)
-    ver:SetText(FText("v" .. VERSION))
-    head:AddChildToHorizontalBox(ver):SetVerticalAlignment(2)
+    line1:AddChildToHorizontalBox(U.brand):SetPadding(pad(5, 0, 0, 0))
+    names:AddChildToVerticalBox(line1)
+    local ver = mkText(tree, 10, C.dim, false)
+    ver:SetText(FText("version " .. VERSION))
+    names:AddChildToVerticalBox(ver):SetPadding(pad(1, 0, 0, 0))
+    head:AddChildToHorizontalBox(names):SetVerticalAlignment(2)
     vb:AddChildToVerticalBox(head):SetPadding(pad(4, 0, 2, 8))
     -- pages, par groupe
     U.nav = {}
@@ -1317,14 +1484,11 @@ local function buildSidebar(tree, hb)
     vb:AddChildToVerticalBox(mk("SizeBox", tree)):SetSize(FILL)
     local _, dl = rule(tree, nil, 1)
     vb:AddChildToVerticalBox(dl):SetPadding(pad(2, 8, 2, 10))
-    -- en bas : aide clavier + retirer du jeu
+    -- en bas : aide clavier + retirer du jeu (la 2e ligne d'aide passe sous le bouton : toute la largeur)
     local bottom = mk("HorizontalBox", tree)
-    local hv = mk("VerticalBox", tree)
     U.help1 = mkText(tree, 11, C.muted, false)
     U.help2 = mkText(tree, 10, C.dim, false)
-    hv:AddChildToVerticalBox(U.help1)
-    hv:AddChildToVerticalBox(U.help2):SetPadding(pad(0, 2, 0, 0))
-    local hvs = bottom:AddChildToHorizontalBox(hv)
+    local hvs = bottom:AddChildToHorizontalBox(U.help1)
     hvs:SetSize(FILL)
     hvs:SetVerticalAlignment(2)
     U.power = mkButton(tree, alpha(C.red, 0.06), alpha(C.red, 0.16), alpha(C.red, 0.26), 8, alpha(C.red, 0.6), 1)
@@ -1339,6 +1503,7 @@ local function buildSidebar(tree, hb)
     ps:SetVerticalAlignment(2)
     if not HOST.ejecter then U.power:SetVisibility(1) end
     vb:AddChildToVerticalBox(bottom):SetPadding(pad(4, 0, 0, 0))
+    vb:AddChildToVerticalBox(U.help2):SetPadding(pad(4, 4, 0, 0))
 end
 
 -- une ligne de la carte : cadenas + texte a gauche ; curseur, choix, interrupteur, valeur ou pastille a droite
@@ -1648,7 +1813,7 @@ local function buildLabels(tree, canvas)
     hs:SetAnchors({ Minimum = { X = 0.5, Y = 1 }, Maximum = { X = 0.5, Y = 1 } })
     hs:SetAlignment({ X = 0.5, Y = 1 })
     hs:SetPosition({ X = 0, Y = -150 })
-    U.hintBox:SetVisibility(S.libre and 3 or 1)
+    U.hintBox:SetVisibility((S.libre or S.spec) and 3 or 1)
     U.hintKey = nil
 end
 
@@ -1915,6 +2080,272 @@ function P.level()
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Notes sur les joueurs, alerte des joueurs marques, chrono et parties jouees, profils, couleur perso
+-- (tout reste dans des fichiers sur ce PC, rien n'est envoye)
+---------------------------------------------------------------------------------------------------
+F.TAGS = { "", "ami", "sympa", "bon joueur", "nouveau", "à surveiller", "à éviter" }
+F.notesPath = BASE .. "\\joueurs-notes.txt"
+F.statsPath = BASE .. "\\statistiques.txt"
+
+-- une valeur du fichier de notes : sans "|" ni retour a la ligne
+function F.clean(s)
+    return (tostring(s or ""):gsub("[|\r\n]", " "):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- joueurs-notes.txt : identifiant | nom | vu le | parties ensemble | note | texte libre
+function F.loadNotes()
+    if F.notes then return F.notes end
+    F.notes = {}
+    F.notesText = readFile(F.notesPath) or ""
+    for line in (F.notesText .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        if not line:match("^%s*#") and line:find("|", 1, true) then
+            local f = {}
+            for part in (line .. "|"):gmatch("([^|]*)|") do f[#f + 1] = part:match("^%s*(.-)%s*$") end
+            if f[1] and f[1] ~= "" then
+                F.notes[f[1]] = { nom = f[2] or "", vu = f[3] or "", parties = tonumber(f[4]) or 0, note = f[5] or "", texte = f[6] or "" }
+            end
+        end
+    end
+    return F.notes
+end
+
+function F.saveNotes()
+    local N = F.loadNotes()
+    local out = { "# Asticot Mode - notes sur les joueurs (sur ce PC, jamais envoye aux autres)",
+        "# identifiant | nom | vu le | parties ensemble | note | texte libre (a ecrire ici, a la main)" }
+    local ids = {}
+    for id in pairs(N) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local n = N[id]
+        out[#out + 1] = table.concat({ id, F.clean(n.nom), F.clean(n.vu), tostring(n.parties), F.clean(n.note), F.clean(n.texte) }, " | ")
+    end
+    local t = table.concat(out, "\n") .. "\n"
+    if writeFile(F.notesPath, t) then F.notesText, F.notesDirty = t, false end
+end
+
+-- fiche d'un joueur (creee si on donne son nom)
+function F.rec(key, name)
+    local N = F.loadNotes()
+    key = F.clean(key)
+    local n = N[key]
+    if not n and name then
+        n = { nom = F.clean(name), vu = "", parties = 0, note = "", texte = "" }
+        N[key] = n
+    end
+    return n
+end
+
+function F.noteCount()
+    local c = 0
+    for _ in pairs(F.loadNotes()) do c = c + 1 end
+    return c
+end
+
+function F.noteTag(key)
+    local n = F.rec(key)
+    return (n and n.note ~= "") and n.note or "aucune"
+end
+
+function F.cycleNote(key, name, s)
+    local n = F.rec(key, name)
+    local i = 1
+    for k, t in ipairs(F.TAGS) do if t == n.note then i = k end end
+    n.note = F.TAGS[((i - 1 + s) % #F.TAGS) + 1]
+    F.saveNotes()
+end
+
+-- "2026-12-14" -> "aujourd'hui", "le 14/12" (ou "le 14/12/2025")
+function F.dateFr(d)
+    local y, m, j = tostring(d or ""):match("^(%d+)%-(%d+)%-(%d+)$")
+    if not y then return nil end
+    if d == os.date("%Y-%m-%d") then return "aujourd'hui" end
+    return "le " .. j .. "/" .. m .. (y ~= os.date("%Y") and ("/" .. y) or "")
+end
+
+function F.noteHint(key, here)
+    local n = F.rec(key)
+    local t = {}
+    if here then t[1] = "ici"
+    elseif n and F.dateFr(n.vu) then t[1] = "vu " .. F.dateFr(n.vu) end
+    if n and n.parties > 0 then t[#t + 1] = n.parties .. (n.parties > 1 and " parties ensemble" or " partie ensemble") end
+    if n and n.texte ~= "" then t[#t + 1] = n.texte end
+    return cut(table.concat(t, " · "), 90)
+end
+
+-- colonne Ping du tableau des joueurs marques absents
+function F.seenShort(key)
+    local n = F.rec(key)
+    local d = n and F.dateFr(n.vu)
+    if not d then return "" end
+    if d == "aujourd'hui" then return "vu auj." end
+    return "vu " .. d:gsub("^le ", "")
+end
+
+-- statistiques.txt : parties commencees et temps passe en partie
+function F.loadStats()
+    if F.stats then return F.stats end
+    local t = readFile(F.statsPath) or ""
+    F.stats = { parties = tonumber(t:match("parties%s*=%s*(%d+)")) or 0, temps = tonumber(t:match("temps_partie%s*=%s*(%d+)")) or 0 }
+    return F.stats
+end
+
+function F.saveStats()
+    local s = F.loadStats()
+    writeFile(F.statsPath, "# Asticot Mode - parties jouees (sur ce PC)\nparties = " .. s.parties .. "\ntemps_partie = " .. s.temps .. "\n")
+end
+
+function F.chrono(sec)
+    sec = math.max(0, math.floor(sec))
+    local h, m, s = sec // 3600, (sec % 3600) // 60, sec % 60
+    if h > 0 then return string.format("%d h %02d:%02d", h, m, s) end
+    return string.format("%d:%02d", m, s)
+end
+
+function F.duree(sec)
+    sec = math.max(0, math.floor(sec))
+    if sec < 60 then return "moins d'une minute" end
+    local h, m = sec // 3600, (sec % 3600) // 60
+    if h > 0 then return string.format("%d h %02d", h, m) end
+    return m .. " min"
+end
+
+-- lobby -> partie : une partie de plus ; partie -> lobby : son temps est ajoute
+-- (rien n'est compte pendant une partie simulee, ni pour une partie deja commencee a l'injection)
+function F.watchRound(inGame)
+    if S.fakeGate then return end
+    if F.lastIn == false and inGame then
+        F.round = { t = os.time(), at = clock }
+        F.rounds = F.rounds + 1
+        local s = F.loadStats()
+        s.parties = s.parties + 1
+        F.saveStats()
+        log("partie commencée (" .. F.rounds .. " cette session, " .. s.parties .. " au total)")
+    elseif F.lastIn == true and not inGame then
+        F.roundEnd()
+    end
+    F.lastIn = inGame
+end
+
+function F.roundEnd()
+    if not F.round then return end
+    local s = F.loadStats()
+    local d = os.time() - F.round.t
+    s.temps = s.temps + d
+    F.round = nil
+    F.saveStats()
+    log("partie terminée (" .. F.duree(d) .. ")")
+end
+
+-- une fois par seconde : joueurs vus (date), parties ensemble, alerte quand un joueur marque arrive
+function F.tick()
+    if clock >= (F.reread or 0) then
+        -- fichier de notes modifie a la main pendant le jeu : relu
+        F.reread = clock + 5
+        local t = readFile(F.notesPath)
+        if t and t ~= F.notesText then F.notes = nil end
+    end
+    local marks = P.loadMarks()
+    local today = os.date("%Y-%m-%d")
+    local fresh = {}
+    local count = F.round and not F.round.counted and clock >= F.round.at + 5
+    for _, r in ipairs(P.players()) do
+        if not r.me and r.name ~= "?" then
+            local n = F.rec(r.key, r.name)
+            local nm = F.clean(r.name)
+            if n.vu ~= today or n.nom ~= nm then n.vu, n.nom, F.notesDirty = today, nm, true end
+            if count then n.parties, F.notesDirty = n.parties + 1, true end
+            local last = F.lastSeen[r.key]
+            if marks[r.key] and (not last or clock - last > 60) then
+                fresh[#fresh + 1] = r.name .. (n.note ~= "" and (" (" .. n.note .. ")") or "")
+            end
+            F.lastSeen[r.key] = clock
+        end
+    end
+    if count then F.round.counted = true end
+    if #fresh > 0 then
+        notify((#fresh > 1 and "Joueurs marqués dans la partie : " or "Joueur marqué dans la partie : ") .. table.concat(fresh, ", "), 6)
+    end
+    if F.notesDirty and clock >= (F.saveAt or 0) then
+        F.saveAt = clock + 10
+        F.saveNotes()
+    end
+end
+
+-- au retrait : temps de la partie en cours et notes enregistres
+function F.flush()
+    if F.round then
+        local s = F.loadStats()
+        s.temps = s.temps + (os.time() - F.round.t)
+        F.round.t = os.time()
+        F.saveStats()
+    end
+    if F.notesDirty then F.saveNotes() end
+end
+
+-- profils de reglages : profil-1.txt a profil-3.txt (tous les reglages sauf les touches)
+function F.profPath(n) return BASE .. "\\profil-" .. n .. ".txt" end
+
+function F.profInfo(n)
+    if F.prof[n] == nil then
+        local t = readFile(F.profPath(n))
+        F.prof[n] = t and (t:match("# enregistre le ([^\r\n]+)") or "?") or false
+    end
+    return F.prof[n]
+end
+
+function F.profSave(n)
+    local stamp = os.date("%d/%m à %H:%M")
+    if writeFile(F.profPath(n), "# Asticot Mode - profil " .. n .. " (les touches ne sont pas changees au chargement)\n# enregistre le " .. stamp .. "\n" .. configText()) then
+        F.prof[n] = stamp
+        notify("Profil " .. n .. " enregistré", 3)
+        log("profil " .. n .. " enregistre")
+    else
+        notify("Profil " .. n .. " : impossible d'écrire le fichier", 4)
+    end
+end
+
+function F.colKey() return cfg.theme .. "/" .. cfg.theme_r .. "," .. cfg.theme_g .. "," .. cfg.theme_b end
+
+function F.profLoad(n)
+    local t = readFile(F.profPath(n))
+    if not t then notify("Profil " .. n .. " vide : enregistre-le d'abord", 3) return end
+    local keep = {}
+    for _, k in ipairs(KEY_FIELDS) do keep[k] = cfg[k] end
+    local wasFov, wasCol = cfg.fov_actif, F.colKey()
+    parseConfig(t)
+    for k, v in pairs(keep) do cfg[k] = v end
+    sanitize()
+    cfgDirty = true
+    if F.colKey() ~= wasCol then S.rebuild = true end
+    if S.pawn then
+        applyFov(wasFov == 1 and cfg.fov_actif == 0)
+        placeMenu()
+        applyLook()
+    end
+    notify("Profil " .. n .. " chargé", 3)
+    log("profil " .. n .. " charge")
+end
+
+-- couleur perso : la fenetre est refaite une demi-seconde apres le dernier reglage
+function F.adjCol(key)
+    return function(sign)
+        cfg[key] = clamp(cfg[key] + 5 * sign, 0, 255)
+        cfg.theme = "perso"
+        cfgDirty = true
+        F.rebuildAt = clock + 0.5
+    end
+end
+
+-- couleur montree dans la ligne "Couleur" (la couleur perso avant que la fenetre soit refaite)
+function F.accentNow()
+    if cfg.theme ~= "perso" then return C.accent end
+    local k = F.colKey()
+    if F.pk ~= k then F.pk, F.pc = k, col(cfg.theme_r, cfg.theme_g, cfg.theme_b) end
+    return F.pc
+end
+
+---------------------------------------------------------------------------------------------------
 -- Contenu des pages
 ---------------------------------------------------------------------------------------------------
 local function toggleTP() if S.tp then stopTP() else startTP() end end
@@ -2071,24 +2502,62 @@ local function camera(L, seg)
                 if m == "auto" then return "auto · " .. (lookMode() == "ancien" and "ancien" or "1.6.1") end
                 return m == "ancien" and "ancien skin" or m
             end, adj = cycleAvatar })
-    else
+    elseif seg == 3 then
         add(L, { kind = "section", label = "CAMÉRA LIBRE", hint = gatedHint })
         add(L, { kind = "toggle", label = "Caméra libre", key = "touche_libre", gated = true, on = function() return S.libre end, enter = toggleFree })
         add(L, { kind = "adjust", label = "Vitesse", hint = "Maj = x3", value = num("libre_vitesse", " cm/s"), frac = frac("libre_vitesse", 100, 5000), adj = adjust("libre_vitesse", 100, 100, 5000) })
         add(L, { kind = "adjust", label = "Sensibilité de la souris", value = function() return string.format("%.2f", cfg.libre_sensibilite) end,
             frac = frac("libre_sensibilite", 0.01, 2), adj = adjust("libre_sensibilite", 0.01, 0.01, 2) })
         add(L, { kind = "info", label = "Commandes", value = "ZQSD / WASD · Espace · Ctrl · Maj" })
+    else
+        add(L, { kind = "section", label = "SPECTATEUR", hint = gatedHint })
+        add(L, { kind = "toggle", label = "Suivre un joueur", key = "touche_spec", gated = true, on = function() return S.spec end, enter = F.toggleSpec })
+        add(L, { kind = "choice", label = "Joueur suivi", value = function() return (S.spec and V.spec and V.spec.name) or "—" end,
+            adj = function(s) if S.spec then F.specNext(s) else notify("Active d'abord le spectateur", 2) end end })
+        add(L, { kind = "adjust", label = "Distance", value = num("spec_distance", " cm"), frac = frac("spec_distance", 100, 1000), adj = adjust("spec_distance", 25, 100, 1000) })
+        add(L, { kind = "adjust", label = "Hauteur", value = num("spec_hauteur", " cm"), frac = frac("spec_hauteur", -100, 300), adj = adjust("spec_hauteur", 10, -100, 300) })
+        add(L, { kind = "info", label = "Changer de joueur", value = "← → quand le menu est fermé" })
+        add(L, { kind = "info", label = "Ce que tu vois", value = "le joueur et son nom, jamais son rôle" })
     end
 end
 
-local function style(L)
-    add(L, { kind = "section", label = "FENÊTRE", hint = "enregistré tout seul" })
-    add(L, { kind = "choice", label = "Couleur", value = themeName, color = function() return C.accent end, adj = cycleTheme })
-    add(L, { kind = "adjust", label = "Taille", value = num("menu_taille", " %"), frac = frac("menu_taille", 70, 140), adj = adjust("menu_taille", 5, 70, 140, placeMenu) })
-    add(L, { kind = "adjust", label = "Opacité du fond", value = num("menu_opacite", " %"), frac = frac("menu_opacite", 60, 100), adj = adjust("menu_opacite", 5, 60, 100) })
-    add(L, { kind = "choice", label = "Position", value = function() return cfg.menu_pos end, adj = cyclePos })
-    add(L, { kind = "adjust", label = "Écart du bord", hint = "à gauche ou à droite", value = num("menu_x"), frac = frac("menu_x", 0, 1200), adj = adjust("menu_x", 20, 0, 1200, placeMenu) })
-    add(L, { kind = "adjust", label = "Écart du haut", value = num("menu_y"), frac = frac("menu_y", 0, 900), adj = adjust("menu_y", 20, 0, 900, placeMenu) })
+local function style(L, seg)
+    if seg == 1 then
+        add(L, { kind = "section", label = "FENÊTRE", hint = "enregistré tout seul" })
+        add(L, { kind = "choice", label = "Couleur", value = themeName, color = F.accentNow, adj = cycleTheme })
+        add(L, { kind = "adjust", label = "Taille", value = num("menu_taille", " %"), frac = frac("menu_taille", 70, 140), adj = adjust("menu_taille", 5, 70, 140, placeMenu) })
+        add(L, { kind = "adjust", label = "Opacité du fond", value = num("menu_opacite", " %"), frac = frac("menu_opacite", 60, 100), adj = adjust("menu_opacite", 5, 60, 100) })
+        add(L, { kind = "choice", label = "Position", value = function() return cfg.menu_pos end, adj = cyclePos })
+        add(L, { kind = "adjust", label = "Écart du bord", hint = "à gauche ou à droite", value = num("menu_x"), frac = frac("menu_x", 0, 1200), adj = adjust("menu_x", 20, 0, 1200, placeMenu) })
+        add(L, { kind = "adjust", label = "Écart du haut", value = num("menu_y"), frac = frac("menu_y", 0, 900), adj = adjust("menu_y", 20, 0, 900, placeMenu) })
+    elseif seg == 2 then
+        add(L, { kind = "section", label = "COULEUR PERSO", hint = "la fenêtre change une demi-seconde après" })
+        add(L, { kind = "choice", label = "Couleur", value = themeName, color = F.accentNow, adj = cycleTheme })
+        add(L, { kind = "adjust", label = "Rouge", value = num("theme_r"), frac = frac("theme_r", 0, 255), adj = F.adjCol("theme_r") })
+        add(L, { kind = "adjust", label = "Vert", value = num("theme_g"), frac = frac("theme_g", 0, 255), adj = F.adjCol("theme_g") })
+        add(L, { kind = "adjust", label = "Bleu", value = num("theme_b"), frac = frac("theme_b", 0, 255), adj = F.adjCol("theme_b") })
+        add(L, { kind = "info", label = "Code de la couleur", value = function() return string.format("#%02X%02X%02X", cfg.theme_r, cfg.theme_g, cfg.theme_b) end })
+    else
+        add(L, { kind = "section", label = "PROFILS", hint = "tous les réglages sauf les touches" })
+        for n = 1, 3 do
+            add(L, { kind = "action", label = "Profil " .. n, enter = function() F.profLoad(n) end, info = function()
+                local d = F.profInfo(n)
+                if not d then return "vide", "VIDE", "muted" end
+                return "enregistré le " .. d, "CHARGER", "accent"
+            end })
+            add(L, { kind = "action", label = "Enregistrer dans le profil " .. n, enter = function()
+                if F.profInfo(n) and not ACT.armed("profil" .. n) then
+                    ACT.arm("profil" .. n, "Encore une fois pour remplacer le profil " .. n)
+                    return
+                end
+                S.armed = nil
+                F.profSave(n)
+            end, info = function()
+                if ACT.armed("profil" .. n) then return "encore une fois pour confirmer", "CONFIRMER ?", "gold" end
+                return "les réglages actuels", "ENREGISTRER", "moss"
+            end })
+        end
+    end
 end
 
 local function session(L, seg)
@@ -2107,7 +2576,21 @@ local function session(L, seg)
         add(L, { kind = "info", label = "Carte", value = function() return P.level() or "—" end })
         add(L, { kind = "section", label = "TOI" })
         add(L, { kind = "info", label = "Nom", value = function() local me = P.me() return me and me.name or "?" end })
-        add(L, { kind = "info", label = "Steam ID", value = function() local me = P.me() return me and me.steam or "illisible" end })
+        add(L, { kind = "info", label = "Steam ID", value = function() local me = P.me() return me and me.steam or "indisponible (Steam fermé ?)" end })
+    elseif seg == 2 then
+        add(L, { kind = "section", label = "CHRONO" })
+        add(L, { kind = "info", label = "Partie en cours", value = function()
+            if F.round then return F.chrono(os.time() - F.round.t) end
+            return S.inGame and "commencée avant Asticot Mode" or "au lobby"
+        end })
+        add(L, { kind = "info", label = "Asticot Mode lancé depuis", value = function() return F.chrono(os.time() - F.t0) end })
+        add(L, { kind = "section", label = "PARTIES JOUÉES", hint = "comptées sur ce PC" })
+        add(L, { kind = "info", label = "Cette session", value = function() return tostring(F.rounds) end })
+        add(L, { kind = "info", label = "Au total", value = function() return tostring(F.loadStats().parties) end })
+        add(L, { kind = "info", label = "Temps en partie", value = function()
+            return F.duree(F.loadStats().temps + (F.round and (os.time() - F.round.t) or 0))
+        end })
+        add(L, { kind = "info", label = "Joueurs rencontrés", value = function() return tostring(F.noteCount()) end })
     else
         add(L, { kind = "section", label = "VERSIONS" })
         add(L, { kind = "info", label = "Menu", value = "v" .. VERSION })
@@ -2134,6 +2617,27 @@ local function joueurs(L, seg)
     local marks = P.loadMarks()
     L.counts = { #list, P.markCount() }
     if seg == 3 then
+        -- notes : les joueurs presents, puis les marques absents (une note au choix ; texte libre dans le fichier)
+        add(L, { kind = "section", label = "NOTES SUR LES JOUEURS", hint = "sur ce PC · texte libre dans joueurs-notes.txt" })
+        local done, n = {}, 0
+        local function addP(key, name, here)
+            if done[key] or n >= ROWS - 1 then return end
+            done[key], n = true, n + 1
+            add(L, { kind = "choice", label = name, hint = function() return F.noteHint(key, here) end,
+                value = function() return F.noteTag(key) end, adj = function(s) F.cycleNote(key, name, s) end })
+        end
+        for _, r in ipairs(list) do if not r.me then addP(r.key, r.name, true) end end
+        local ids = {}
+        for id in pairs(marks) do ids[#ids + 1] = id end
+        table.sort(ids, function(a, b) return tostring(marks[a]):lower() < tostring(marks[b]):lower() end)
+        for _, id in ipairs(ids) do
+            local rec = F.rec(id)
+            addP(id, (rec and rec.nom ~= "" and rec.nom) or marks[id], false)
+        end
+        if n == 0 then add(L, { kind = "info", label = "Personne pour l'instant", value = "les autres joueurs apparaîtront ici" }) end
+        return
+    end
+    if seg == 4 then
         add(L, { kind = "section", label = "NOMS AU-DESSUS DES TÊTES", hint = gatedHint })
         add(L, { kind = "toggle", label = "Noms des joueurs", hint = "nom et distance, jamais les rôles", key = "touche_esp", gated = true,
             on = function() return S.esp end, enter = toggleEsp })
@@ -2178,6 +2682,7 @@ local function touches(L)
     add(L, { kind = "choice", label = "3e personne", value = keyValue("touche_3p"), adj = cycleKey("touche_3p", true) })
     add(L, { kind = "choice", label = "Caméra libre", value = keyValue("touche_libre"), adj = cycleKey("touche_libre", true) })
     add(L, { kind = "choice", label = "Noms des joueurs", value = keyValue("touche_esp"), adj = cycleKey("touche_esp", true) })
+    add(L, { kind = "choice", label = "Spectateur", hint = "← → pour changer de joueur", value = keyValue("touche_spec"), adj = cycleKey("touche_spec", true) })
 end
 
 local function maj(L)
@@ -2210,7 +2715,7 @@ ITEMS = function(page, seg)
     local L = {}
     local id = PAGES[page].id
     if id == "camera" then camera(L, seg)
-    elseif id == "style" then style(L)
+    elseif id == "style" then style(L, seg)
     elseif id == "session" then session(L, seg)
     elseif id == "joueurs" then joueurs(L, seg)
     elseif id == "journal" then journal(L)
@@ -2660,10 +3165,10 @@ local function logUI()
     for _, T in ipairs(U.trows or {}) do if T.row then trows = trows + 1 end end
     local icons = 0
     for k in pairs(TEX) do if k:find("^ic%-") then icons = icons + 1 end end
-    log(("interface : prete=%s menu=%s page=%s onglet=%d ligne=%d lignes=%d joueurs=%d ver=%s icones=%d couleur=%s taille=%d coins_carres=%d boutons_simples=%d launcher=%s maj=%s"):format(
+    log(("interface : prete=%s menu=%s page=%s onglet=%d ligne=%d lignes=%d joueurs=%d ver=%s icones=%d couleur=%s taille=%d coins_carres=%d boutons_simples=%d launcher=%s maj=%s ouvert=%s"):format(
         tostring(uiReady()), tostring(valid(U.menu)), PAGES[S.page].id, S.seg, S.row, rows, trows,
         tostring(TEX["ver.png"] ~= nil), icons, cfg.theme, cfg.menu_taille, U.square or 0, U.plainButtons or 0,
-        tostring(LS.vivant), tostring(LS.maj)))
+        tostring(LS.vivant), tostring(LS.maj), tostring(S.menu == true)))
 end
 
 onKey = function(k)
@@ -2671,10 +3176,13 @@ onKey = function(k)
     if k == "LEFT_MOUSE_BUTTON" then onClick() return end
     if k == cfg.touche_menu then setMenu(not S.menu) return end
     if S.menu and NAV[k] then menuKey(k) return end
+    -- spectateur, menu ferme : fleches gauche / droite = joueur precedent / suivant
+    if S.spec and (k == "LEFT_ARROW" or k == "RIGHT_ARROW") then F.specNext(k == "LEFT_ARROW" and -1 or 1) return end
     local acted = true
     if k == cfg.touche_3p then toggleTP()
     elseif k == cfg.touche_libre then toggleFree()
     elseif k == cfg.touche_esp then toggleEsp()
+    elseif k == cfg.touche_spec then F.toggleSpec()
     else acted = false end
     if acted and S.menu then refreshMenu() end
 end
@@ -2687,7 +3195,8 @@ end
 -- Arret general, changement d'etat, nouveau pion
 ---------------------------------------------------------------------------------------------------
 local function stopAll(reason)
-    local was = S.tp or S.libre or S.esp
+    local was = S.tp or S.libre or S.esp or S.spec
+    if S.spec then F.specStop() end
     if S.libre then stopFree() end
     if S.tp then stopTP() end
     if S.esp then stopEsp() end
@@ -2698,10 +3207,10 @@ local function onGate(allowed, inGame, alive)
     local wasAlive = S.alive
     S.allowed, S.inGame, S.alive = allowed, inGame, alive
     if not allowed then
-        stopAll("Partie en cours : 3e personne, caméra libre et noms coupés")
+        stopAll("Partie en cours : 3e personne, caméra libre, spectateur et noms coupés")
     elseif wasAlive ~= alive then
         updateAvatarNeed()
-        if S.tp or S.libre then hideOwnerParts(true) end
+        if S.tp or S.libre or S.spec then hideOwnerParts(true) end
     end
     if S.menu then refreshMenu() end
 end
@@ -2718,7 +3227,7 @@ local function forgetPawn()
         if V.inputOff then pcall(function() S.pawn:EnableInput(S.pc) end) end
     end
     V = {}
-    S.tp, S.libre, S.esp = false, false, false
+    S.tp, S.libre, S.esp, S.spec = false, false, false, false
     hideLabels()
     showHint(false)
     E.targets = {}
@@ -2756,6 +3265,8 @@ local function logState()
         tostring(S.pawn ~= nil), tostring(not S.inGame), tostring(S.alive), tostring(S.allowed), tostring(S.host), tostring(S.menu),
         tostring(S.tp), tostring(S.libre), tostring(S.esp), pawnFov(), #E.targets, tostring(viewIsOurs()), tostring(valid(V.body)),
         tostring(V.inputOff == true), tostring(cfg.touche_menu)))
+    log(("etat 1.4 : spectateur=%s suit=%s parties_session=%d partie_en_cours=%s"):format(
+        tostring(S.spec == true), tostring(V.spec and V.spec.name or "-"), F.rounds, tostring(F.round ~= nil)))
 end
 
 -- essais : liste les pieces visibles du joueur local (pour verifier qu'il n'y a qu'un seul corps)
@@ -2839,17 +3350,17 @@ end
 local function frame(dt)
     local allowed, inGame, alive = gate()
     if allowed ~= S.allowed or inGame ~= S.inGame or alive ~= S.alive then onGate(allowed, inGame, alive) end
-    if S.tp or S.libre then
-        if (S.tp or S.libre) and not valid(V.cam) then stopAll() return end
+    if S.tp or S.libre or S.spec then
+        if not valid(V.cam) then stopAll() return end
         if S.lookDirty then S.lookDirty = false applyLook() end
         if valid(V.body) then placeAvatar() end
-        if S.libre then freeFrame(dt) else tpFrame() end
+        if S.spec then F.specFrame(dt) elseif S.libre then freeFrame(dt) else tpFrame() end
     end
     if S.esp then espFrame() end
 end
 
 local function onMecTick(ctx, dtp)
-    if M.dead or not S.addr or not (S.tp or S.libre or S.esp) then return end
+    if M.dead or not S.addr or not (S.tp or S.libre or S.esp or S.spec) then return end
     local ok, m = pcall(function() return ctx:get() end)
     if not ok or not valid(m) or m:GetAddress() ~= S.addr then return end
     local dt = 1 / 60
@@ -2962,12 +3473,18 @@ local function runCommand(line)
         elseif a == "tp" then toggleTP()
         elseif a == "libre" then toggleFree()
         elseif a == "noms" then toggleEsp()
-        else log("basculer : menu, tp, libre ou noms") end
+        elseif a == "spec" or a == "spectateur" then F.toggleSpec()
+        else log("basculer : menu, tp, libre, noms ou spec") end
         if S.menu then refreshMenu() end
     elseif c == "menu" then setMenu(on)
     elseif c == "tp" then if on ~= S.tp then toggleTP() end
     elseif c == "libre" then if on ~= S.libre then toggleFree() end
     elseif c == "noms" or c == "esp" then if on ~= S.esp then toggleEsp() end
+    elseif c == "spec" or c == "spectateur" then
+        -- spec on | off | suivant | precedent
+        if a == "suivant" or a == "precedent" then F.specNext(a == "suivant" and 1 or -1)
+        elseif on ~= S.spec then F.toggleSpec() end
+        log("spectateur : " .. (S.spec and ("suit " .. tostring(V.spec and V.spec.name)) or "off"))
     elseif c == "vue" then cfg.tp_vue = (a == "face") and "face" or "dos" cfgDirty = true
     elseif c == "fov" then if a == "off" then if cfg.fov_actif == 1 then toggleFov() end else setFov(tonumber(a) or GAME_FOV) end
     elseif c == "capture" then log("SHOT " .. a)
@@ -3082,7 +3599,11 @@ local function slowUpdate()
         if S.welcome and uiReady() then
             S.welcome = false
             readLauncher()
-            if LS.nouvelle == VERSION then
+            -- "mis a jour" une seule fois par version (pas a chaque retour avec la touche du menu)
+            local seenPath = BASE .. "\\derniere-annonce.txt"
+            local seen = (readFile(seenPath) or ""):match("[%d%.]+")
+            if LS.nouvelle == VERSION and seen ~= VERSION then
+                pcall(writeFile, seenPath, VERSION .. "\n")
                 notify("Asticot Mode mis à jour : v" .. VERSION .. " · " .. pretty(cfg.touche_menu) .. " ouvre le menu", 6)
             else
                 notify("Asticot Mode " .. VERSION .. " est là · " .. pretty(cfg.touche_menu) .. " ouvre le menu", 5)
@@ -3090,13 +3611,24 @@ local function slowUpdate()
         end
         local allowed, inGame, alive = gate()
         if allowed ~= S.allowed or inGame ~= S.inGame or alive ~= S.alive then onGate(allowed, inGame, alive) end
+        F.watchRound(S.inGame)
+        if S.spec then F.specCheck() end
+        if loopN % 4 == 3 then
+            local okF, errF = pcall(F.tick)
+            if not okF then errOnce("notes des joueurs", errF) end
+        end
+        if F.rebuildAt and clock >= F.rebuildAt then
+            -- couleur perso reglee : la fenetre est refaite une fois, apres le dernier reglage
+            F.rebuildAt = nil
+            S.rebuild = true
+        end
         if loopN % 2 == 0 then
             applyFov(false)
             if S.esp then refreshTargets() end
             pcall(function() E.scale = obj("WLL"):GetViewportScale(S.pawn) end)
             if not E.scale or E.scale <= 0 then E.scale = 1 end
         end
-        if (S.tp or S.libre) and loopN % 4 == 0 then
+        if (S.tp or S.libre or S.spec) and loopN % 4 == 0 then
             copyPostProcess()
             if valid(V.cam) and not viewIsOurs() then stopAll("La vue a été reprise par le jeu") end
             if V.handsHidden then setHands(true) end
@@ -3104,9 +3636,16 @@ local function slowUpdate()
         end
         if S.libre and valid(U.hint) then
             local key = cfg.touche_libre ~= "" and cfg.touche_libre or cfg.touche_menu
-            if U.hintKey ~= key then
-                U.hintKey = key
+            if U.hintKey ~= "libre" .. key then
+                U.hintKey = "libre" .. key
                 pcall(function() U.hint:SetText(FText("Caméra libre : souris + ZQSD / WASD · Espace monter · Ctrl descendre · Maj rapide · " .. pretty(key) .. " quitter")) end)
+            end
+        elseif S.spec and V.spec and valid(U.hint) then
+            local key = cfg.touche_spec ~= "" and (" · " .. pretty(cfg.touche_spec) .. " quitter") or " · quitter dans le menu"
+            local t = "Spectateur : " .. tostring(V.spec.name) .. " · ← → changer de joueur" .. key
+            if U.hintKey ~= t then
+                U.hintKey = t
+                pcall(function() U.hint:SetText(FText(t)) end)
             end
         end
         if S.menu and loopN % 4 == 0 then
@@ -3126,6 +3665,7 @@ end
 function M.stop()
     if M.dead then return end
     pcall(stopAll)
+    pcall(F.flush)
     pcall(function() if valid(V.cam) then stopView() end end)
     pcall(function() hideOwnerParts(false) end)
     pcall(function() if valid(S.dummy) then S.dummy:K2_DestroyActor() end end)

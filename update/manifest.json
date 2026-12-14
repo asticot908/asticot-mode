@@ -2,17 +2,17 @@
   "schema": 1,
   "product": "AsticotMode",
   "mod": {
-    "version": "1.3.0",
+    "version": "1.4.0",
     "file": "asticot.lua",
-    "sha256": "52ad7bf7ef2a1c9dcaffb49d15af17b5485ea7dcbfde02802077e20d4efc92aa",
-    "size": 134044
+    "sha256": "d5acdb5a6240367ed88bb668fe3b4cf071b36740310f6030db506cded18b0e13",
+    "size": 159179
   },
   "launcher": {
-    "version": "1.3.0",
+    "version": "1.4.0",
     "file": "AsticotLauncher.exe",
-    "sha256": "6abd0ee1da474f604d86800623c2062cd691a7be60c84bef39e4cf778029d4ef",
-    "size": 653068
+    "sha256": "2c885085e86337ea2c873706d63b05b55b0d66caaeeaebb358f61b6efb2a208b",
+    "size": 679180
   },
-  "notes": "Asticot Mode 1.3.0 : menu en jeu refait (barre laterale avec pages Camera, Style, Session, Joueurs, Journal, Touches, Mises a jour), liste de joueurs marques, 6 couleurs, taille et opacite du menu, icones",
-  "published": "2026-12-14T11:04:22Z"
+  "notes": "Asticot Mode 1.4.0 : spectateur au lobby ou une fois mort, couleur perso, 3 profils de reglages, statistiques des parties, notes sur les joueurs, alerte joueur marque",
+  "published": "2026-12-14T19:27:28Z"
 }
